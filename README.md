@@ -64,10 +64,13 @@ Windows 使用 Rust MSVC 工具链和 Visual Studio C++ Build Tools；本次尚�
 
 ## 打包发行文件
 
-先按上文获取包含子模块的源码，并在目标操作系统上安装对应构建依赖。脚本使用当前 Rust 工具链的主机架构，以锁定的依赖执行 release 构建；不进行交叉编译。macOS 和 Linux 还需要 Python 3，macOS 使用系统的 `sips`、`iconutil` 和 `ditto`。
+先按上文获取包含子模块的源码，并在目标操作系统上安装对应构建依赖。脚本使用当前 Rust 工具链的主机架构，以锁定的依赖执行 release 构建；不进行交叉编译。macOS 和 Linux 还需要 Python 3，macOS 使用系统的 `sips`、`iconutil`、`codesign`、`hdiutil` 和 `ditto`。
 
 ```sh
-# macOS / Linux
+# macOS
+./scripts/package-macos.sh
+
+# Linux（macOS 也可使用此兼容入口）
 ./scripts/package-unix.sh
 ```
 
@@ -76,9 +79,9 @@ Windows 使用 Rust MSVC 工具链和 Visual Studio C++ Build Tools；本次尚�
 .\scripts\package-windows.ps1
 ```
 
-产物位于 `build/packages/`，名称包含版本、平台和 Rust 目标架构：Windows 为包含 `.exe` 的 ZIP，macOS 为包含 `.app` 的 ZIP，Linux 为包含可执行文件和桌面入口资源的 tar.gz。解压后 Windows 可直接运行 `.exe`，macOS 可打开 `.app`，Linux 可运行 `bin/nya-scraping`；如需 Linux 桌面菜单入口，可将包内 `bin` 和 `share` 的内容安装到 `~/.local/bin` 和 `~/.local/share`，并确保 `~/.local/bin` 在 PATH 中。
+产物位于 `build/packages/`，名称包含版本、平台和 Rust 目标架构：Windows 为包含 `.exe` 的 ZIP，macOS 为包含 `.app` 的 DMG 和 ZIP，Linux 为包含可执行文件和桌面入口资源的 tar.gz。解压后 Windows 可直接运行 `.exe`，macOS 建议打开 DMG 并将其中的 `.app` 拖入「应用程序」后运行，Linux 可运行 `bin/nya-scraping`；如需 Linux 桌面菜单入口，可将包内 `bin` 和 `share` 的内容安装到 `~/.local/bin` 和 `~/.local/share`，并确保 `~/.local/bin` 在 PATH 中。
 
-这些包不包含 GDB、OpenOCD、pyOCD 或 probe-rs，需要按实际使用的后端另行安装。Linux 包依赖目标系统的图形及其他动态运行库；Windows 可能需要对应的 Microsoft Visual C++ 运行库。macOS 包未经签名或公证，分发给其他用户前需自行完成签名和公证。
+这些包不包含 GDB、OpenOCD、pyOCD 或 probe-rs，需要按实际使用的后端另行安装。Linux 包依赖目标系统的图形及其他动态运行库；Windows 可能需要对应的 Microsoft Visual C++ 运行库。macOS 应用仅使用本地 ad-hoc 签名，未经 Apple 开发者签名或公证；分发给其他用户前需自行完成签名和公证。macOS 脚本将 `.app` 和 LICENSE 放入 DMG 与 ZIP，并生成 SHA-256 校验文件；重复运行会替换同名产物。某些解压工具可能丢失 ZIP 内可执行文件的权限，建议使用 DMG 或 macOS 自带归档工具。
 
 Arch Linux 原生安装包：
 

@@ -37,6 +37,57 @@ impl ToolKind {
 }
 
 #[derive(Clone, Debug)]
+pub struct SourcePathMapping {
+    pub recorded_prefix: String,
+    pub local_directory: PathBuf,
+}
+
+/// GDB on Unix may prepend its working directory to a Windows absolute path.
+pub fn windows_debug_path(path: &str) -> Option<&str> {
+    let mut offset = 0;
+    for part in path.split(['/', '\\']) {
+        let bytes = part.as_bytes();
+        if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return Some(&path[offset..]);
+        }
+        offset += part.len() + 1;
+    }
+    None
+}
+
+/// Return a relative source path for an explicit build-directory mapping.
+pub fn mapped_debug_suffix(prefix: &str, recorded: &str) -> Option<PathBuf> {
+    let windows = windows_debug_path(recorded);
+    let normalized = windows.unwrap_or(recorded).replace('\\', "/");
+    let prefix = prefix.replace('\\', "/");
+    let prefix = prefix.trim_end_matches('/');
+    let (start, suffix) = normalized.split_at_checked(prefix.len())?;
+    let matches = if windows.is_some() {
+        start.eq_ignore_ascii_case(prefix)
+    } else {
+        start == prefix
+    };
+    if !matches {
+        return None;
+    }
+    let mut relative = PathBuf::new();
+    for part in suffix
+        .strip_prefix('/')?
+        .split('/')
+        .filter(|part| !part.is_empty())
+    {
+        match part {
+            "." => {}
+            ".." if relative.pop() => {}
+            ".." => return None,
+            part if part.contains(':') => return None,
+            part => relative.push(part),
+        }
+    }
+    Some(relative)
+}
+
+#[derive(Clone, Debug)]
 pub struct TargetProfile {
     pub name: String,
     pub tool: ToolKind,
@@ -48,6 +99,7 @@ pub struct TargetProfile {
     pub gdb_port: u16,
     pub gdb_executable: PathBuf,
     pub firmware: PathBuf,
+    pub source_mapping: Option<SourcePathMapping>,
 }
 
 #[derive(Clone, Debug)]

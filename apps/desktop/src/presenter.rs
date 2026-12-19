@@ -148,7 +148,7 @@ pub struct Presenter {
     executable_lines: HashMap<std::path::PathBuf, Vec<u32>>,
     mapped_lines: HashMap<std::path::PathBuf, Vec<u32>>,
     recorded_paths: HashMap<std::path::PathBuf, Option<std::path::PathBuf>>,
-    pub source_directory: Arc<Mutex<String>>,
+    pub source_paths: Arc<Mutex<crate::source_paths::SourcePaths>>,
     watches: WatchList,
     pub acquisition: Arc<Acquisition>,
     last_sequence: Option<u64>,
@@ -259,15 +259,17 @@ impl Presenter {
     }
 
     fn mapped_source(&self, path: &str) -> std::path::PathBuf {
-        let root = self.source_directory.lock().expect("source directory lock");
-        Self::source_key(&crate::source_paths::resolve(&root, path))
+        let paths = self.source_paths.lock().expect("source paths lock");
+        Self::source_key(&paths.resolve(path))
     }
 
-    pub fn set_source_directory(&mut self, ui: &AppWindow, root: &str) {
+    pub fn set_source_paths(&mut self, ui: &AppWindow) {
         let changed = {
-            let mut current = self.source_directory.lock().expect("source directory lock");
-            let changed = *current != root;
-            *current = root.to_owned();
+            let paths = crate::source_paths::SourcePaths::from_ui(ui);
+            let mut current = self.source_paths.lock().expect("source paths lock");
+            let changed = current.directory != paths.directory
+                || current.recorded_prefix != paths.recorded_prefix;
+            *current = paths;
             changed
         };
         if changed {
@@ -498,9 +500,14 @@ impl Presenter {
                     .recorded_paths
                     .get(&path)
                     .and_then(|value| value.as_ref())
-                    .unwrap_or(&document.path)
-                    .to_string_lossy()
-                    .into_owned(),
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .or_else(|| {
+                        self.source_paths
+                            .lock()
+                            .expect("source paths lock")
+                            .recorded_file(&path)
+                    })
+                    .unwrap_or_else(|| document.path.to_string_lossy().into_owned()),
                 line,
             })
         }
@@ -844,7 +851,7 @@ impl Presenter {
                 browser.set_query(&ui.get_firmware_search());
                 self.browser = Some(browser);
                 self.executable_lines = view.executable_lines;
-                self.set_source_directory(ui, ui.get_source_directory().as_str());
+                self.set_source_paths(ui);
                 let missing = if let Some(saved) = saved {
                     self.watches.restore(&saved, self.browser.as_ref())
                 } else {

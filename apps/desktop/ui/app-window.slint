@@ -204,6 +204,7 @@ export component AppWindow inherits Window {
     callback open-tree-source(string);
     in-out property <string> source-path;
     in-out property <string> source-directory;
+    in-out property <string> source-recorded-prefix;
     callback source-directory-changed();
     callback browse-source-directory();
     in-out property <string> source-title: "尚未打开文件";
@@ -541,6 +542,7 @@ export component AppWindow inherits Window {
                                 close-tab(index) => { root.close-source-tab(index); }
                                 path <=> root.source-path;
                                 source-directory <=> root.source-directory;
+                                source-recorded-prefix <=> root.source-recorded-prefix;
                                 source-directory-changed => { root.source-directory-changed(); }
                                 browse-source-directory => { root.browse-source-directory(); }
                                 refresh-source-directory => { if root.debug-halted && !root.interaction-busy { root.debug-action(9); } }
@@ -744,6 +746,10 @@ export component AppWindow inherits Window {
                             connected: root.debug-connected || (root.wireless-enabled && root.acquisition-active);
                             backend: root.backend-summary;
                             gdb-path <=> root.gdb-path;
+                            source-directory <=> root.source-directory;
+                            source-recorded-prefix <=> root.source-recorded-prefix;
+                            source-directory-changed => { root.source-directory-changed(); }
+                            browse-source-directory => { root.browse-source-directory(); }
                             target <=> root.debug-target;
                             backend-kind: root.backend-kind;
                             targets: root.targets;

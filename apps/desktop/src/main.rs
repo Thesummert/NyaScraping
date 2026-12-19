@@ -135,6 +135,18 @@ fn target_profile(ui: &AppWindow, standalone_flash: bool) -> Result<TargetProfil
             return Err("请选择 OpenOCD Probe 配置".into());
         }
     }
+    let paths = source_paths::SourcePaths::from_ui(ui);
+    let source_mapping = if standalone_flash || paths.recorded_prefix.is_empty() {
+        None
+    } else {
+        Some(nya_domain::SourcePathMapping {
+            recorded_prefix: paths.recorded_prefix,
+            local_directory: std::fs::canonicalize(&paths.directory)
+                .ok()
+                .filter(|path| path.is_dir())
+                .ok_or("请为编译时路径前缀选择有效的本地源码文件夹")?,
+        })
+    };
     Ok(TargetProfile {
         name: "桌面调试目标".into(),
         tool: if ui.get_wireless_enabled() {
@@ -170,6 +182,7 @@ fn target_profile(ui: &AppWindow, standalone_flash: bool) -> Result<TargetProfil
         gdb_port: port,
         gdb_executable: ui.get_gdb_path().trim().into(),
         firmware: ui.get_firmware_path().trim().into(),
+        source_mapping,
     })
 }
 
@@ -255,7 +268,8 @@ fn apply_project(
     ui.set_firmware_path(project.firmware.clone().into());
     ui.set_source_path(project.source.clone().into());
     ui.set_source_directory(project.source_directory.clone().into());
-    presenter.set_source_directory(ui, &project.source_directory);
+    ui.set_source_recorded_prefix(project.source_recorded_prefix.clone().into());
+    presenter.set_source_paths(ui);
     ui.set_gdb_path(project.gdb.into());
     ui.set_debug_target(project.target.into());
     ui.set_debug_interface(project.interface.into());
@@ -1023,10 +1037,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sampler = acquisition.clone();
     let acquisition_worker = std::thread::spawn(move || sampler.run());
     let worker_presenter = presenter.clone();
-    let worker_source_directory = presenter
+    let worker_source_paths = presenter
         .lock()
         .expect("presenter lock")
-        .source_directory
+        .source_paths
         .clone();
     let watch_updates: WatchUpdates = Arc::new(Mutex::new(None));
     ui.set_project_history(slint::ModelRc::new(slint::VecModel::from(
@@ -1299,13 +1313,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .iter()
                     .find(|f| f.level == snapshot.selected_frame && !f.file.is_empty())
                 {
-                    let root = worker_source_directory
-                        .lock()
-                        .expect("source directory lock")
-                        .clone();
-                    if !root.trim().is_empty() {
-                        let path = source_paths::resolve(&root, &frame.file);
-                        snapshot.source = NativeTextBackend.load(&path).ok();
+                    let mapped = {
+                        let paths = worker_source_paths.lock().expect("source paths lock");
+                        paths.resolve(&frame.file)
+                    };
+                    if mapped != std::path::Path::new(&frame.file) {
+                        snapshot.source = NativeTextBackend.load(&mapped).ok();
                     }
                 }
             }
@@ -1693,7 +1706,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             directory_presenter
                 .lock()
                 .expect("presenter lock")
-                .set_source_directory(&ui, ui.get_source_directory().as_str());
+                .set_source_paths(&ui);
         }
     });
     let weak = ui.as_weak();
@@ -1842,7 +1855,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return;
             }
             ui.set_current_tab(0);
-            let path = source_paths::resolve(ui.get_source_directory().as_str(), path.as_str());
+            let path = source_paths::SourcePaths::from_ui(&ui).resolve(path.as_str());
             let path = path.to_string_lossy().into_owned();
             if !source_presenter
                 .lock()
@@ -2701,6 +2714,7 @@ mod project_loading_tests {
             firmware: firmware.to_string_lossy().into_owned(),
             source: dir.path().join("missing.c").to_string_lossy().into_owned(),
             source_directory: String::new(),
+            source_recorded_prefix: String::new(),
             watch_column_widths: [0; 4],
             gdb: "gdb".into(),
             target: "".into(),

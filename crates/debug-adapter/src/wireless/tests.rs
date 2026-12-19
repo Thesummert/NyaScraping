@@ -458,6 +458,7 @@ fn fixture() -> (tempfile::TempDir, DebugAdapter, TargetProfile) {
         gdb_port: 3333,
         gdb_executable: "gdb".into(),
         firmware,
+        source_mapping: None,
     };
     (root, adapter, profile)
 }

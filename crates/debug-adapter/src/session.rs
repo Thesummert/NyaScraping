@@ -37,10 +37,105 @@ fn gdb_address(value: &str) -> Option<u64> {
     u64::from_str_radix(&hex[..length], 16).ok()
 }
 
+fn configure_source_mapping(client: &mut Client, mapping: &SourcePathMapping) -> Result<()> {
+    // CLI arguments are parsed after MI decodes the outer string.
+    let cli_arg = |arg: &str| format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""));
+    let directory = mapping.local_directory.to_string_lossy();
+    let is_windows = windows_debug_path(&mapping.recorded_prefix).is_some();
+    let prefix = if is_windows {
+        mapping
+            .recorded_prefix
+            .trim_end_matches(['/', '\\'])
+            .replace('\\', "/")
+    } else {
+        mapping.recorded_prefix.clone()
+    };
+    let set_mapping = |client: &mut Client, from: &str| {
+        let command = format!(
+            "set substitute-path {} {}",
+            cli_arg(from),
+            cli_arg(&directory)
+        );
+        client
+            .command(&format!(
+                "-interpreter-exec console {}",
+                mi::quote(&command)
+            ))
+            .map_err(|error| Error(format!("无法设置 GDB 源码路径映射：{error}")))
+    };
+    set_mapping(client, &prefix)?;
+    if is_windows && prefix.contains('/') {
+        set_mapping(client, &prefix.replace('/', "\\"))?;
+    }
+    Ok(())
+}
+
+fn gdb_source_file(
+    client: &mut Client,
+    mapping: Option<&SourcePathMapping>,
+    file: String,
+) -> String {
+    let Some(windows_path) = windows_debug_path(&file) else {
+        return file;
+    };
+    let normalized = windows_path.replace('\\', "/");
+    // GDB's source selector on Unix distinguishes a literal backslash from
+    // a directory separator. Use the spelling reported for these symbols.
+    // Filter on the filename to keep the MI response bounded for large projects.
+    let basename = normalized.rsplit('/').next().unwrap_or_default();
+    let mut pattern = String::new();
+    for ch in basename.chars() {
+        if r".^$[](){}*+?|\\".contains(ch) {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('$');
+    let Ok(result) = client.command(&format!(
+        "-file-list-exec-source-files -- {}",
+        mi::quote(&pattern)
+    )) else {
+        // Older GDBs lack the filter. Preserve their ordinary source selector.
+        return file;
+    };
+    let sources = result.get("files").map(Value::list).unwrap_or_default();
+    let mapped_suffix =
+        mapping.and_then(|mapping| mapped_debug_suffix(&mapping.recorded_prefix, &file));
+    for field in ["file", "fullname"] {
+        if let Some(path) = sources
+            .iter()
+            .map(|source| source.field(field))
+            .find(|path| {
+                windows_debug_path(path).is_some_and(|path| path.replace('\\', "/") == normalized)
+                    || mapping
+                        .zip(mapped_suffix.as_ref())
+                        .is_some_and(|(mapping, suffix)| {
+                            mapped_debug_suffix(&mapping.recorded_prefix, path).as_ref()
+                                == Some(suffix)
+                        })
+            })
+        {
+            return path.to_owned();
+        }
+    }
+    if let Some((mapping, suffix)) = mapping.zip(mapped_suffix) {
+        let local = mapping.local_directory.join(suffix);
+        if let Some(path) = sources
+            .iter()
+            .map(|source| source.field("fullname"))
+            .find(|path| std::path::Path::new(path) == local)
+        {
+            return path.to_owned();
+        }
+    }
+    file
+}
+
 #[derive(Default)]
 pub(super) struct Session {
     pub client: Option<Client>,
     firmware: Option<std::path::PathBuf>,
+    source_mapping: Option<SourcePathMapping>,
     bridge: Option<NonStopBridge>,
     memory_backend: Option<ToolKind>,
     state: SessionState,
@@ -488,6 +583,9 @@ impl DebugSession for DebugAdapter {
                     "-file-exec-and-symbols {}",
                     mi::quote(&profile.firmware.to_string_lossy())
                 ))?;
+                if let Some(mapping) = &profile.source_mapping {
+                    configure_source_mapping(&mut client, mapping)?;
+                }
                 if let Some(config) = wireless_config {
                     self.start_wireless_server(&profile, &config)?;
                 }
@@ -527,6 +625,7 @@ impl DebugSession for DebugAdapter {
                 }
                 self.session.client = Some(client);
                 self.session.firmware = Some(profile.firmware);
+                self.session.source_mapping = profile.source_mapping;
                 self.session.memory_backend = Some(if self.wireless.is_some() {
                     ToolKind::ProbeRs
                 } else {
@@ -676,49 +775,59 @@ impl DebugSession for DebugAdapter {
                     mi::quote(&firmware.to_string_lossy())
                 ))?;
                 self.session.breakpoint_list()?;
+                if let Ok(mut value) = progress.lock() {
+                    value.stage = "正在等待 GDB 擦除或传输固件；后端可能暂不报告进度…".into();
+                }
                 let started = Instant::now();
-                let result = self.session.halted()?.command_timeout_observe(
-                    "-target-download",
-                    Duration::from_secs(300),
-                    |record| {
-                        if record.kind != b'+' || record.class != "download" {
-                            return;
-                        }
-                        let done = record.data.field("total-sent").parse::<u64>().ok();
-                        let total = record
-                            .data
-                            .field("total-size")
-                            .parse::<u64>()
-                            .ok()
-                            .filter(|n| *n > 0);
-                        if let Ok(mut value) = progress.lock() {
-                            // Some section-start records omit total-sent; retain the last measurement.
-                            let done = done.or(value.downloaded);
-                            let speed = done.filter(|n| *n > 0).and_then(|n| {
-                                let seconds = started.elapsed().as_secs_f64();
-                                (seconds >= 0.1)
-                                    .then(|| (n as f64 / seconds) as u64)
-                                    .filter(|n| *n > 0)
-                            });
-                            let total = total.or(value.total);
-                            *value = crate::InstallProgress {
-                                stage: "正在传输固件并等待目标完成烧录…".into(),
-                                downloaded: done,
-                                total,
-                                percent: done
-                                    .zip(total)
-                                    .map(|(d, t)| (d as f64 / t as f64 * 100.0).min(99.0) as f32),
-                                bytes_per_second: speed,
-                                remaining_seconds: done
-                                    .zip(total)
-                                    .zip(speed)
-                                    .map(|((d, t), s)| t.saturating_sub(d).div_ceil(s)),
-                            };
-                        }
-                    },
-                )?;
+                let result = self
+                    .session
+                    .halted()?
+                    .command_timeout_observe(
+                        "-target-download",
+                        Duration::from_secs(300),
+                        |record| {
+                            if record.kind != b'+' || record.class != "download" {
+                                return;
+                            }
+                            let done = record.data.field("total-sent").parse::<u64>().ok();
+                            let total = record
+                                .data
+                                .field("total-size")
+                                .parse::<u64>()
+                                .ok()
+                                .filter(|n| *n > 0);
+                            if let Ok(mut value) = progress.lock() {
+                                // Some section-start records omit total-sent; retain the last measurement.
+                                let done = done.or(value.downloaded);
+                                let speed = done.filter(|n| *n > 0).and_then(|n| {
+                                    let seconds = started.elapsed().as_secs_f64();
+                                    (seconds >= 0.1)
+                                        .then(|| (n as f64 / seconds) as u64)
+                                        .filter(|n| *n > 0)
+                                });
+                                let total = total.or(value.total);
+                                *value = crate::InstallProgress {
+                                    stage: "正在传输固件并等待目标完成烧录…".into(),
+                                    downloaded: done,
+                                    total,
+                                    percent: done.zip(total).map(|(d, t)| {
+                                        (d as f64 / t as f64 * 100.0).min(99.0) as f32
+                                    }),
+                                    bytes_per_second: speed,
+                                    remaining_seconds: done
+                                        .zip(total)
+                                        .zip(speed)
+                                        .map(|((d, t), s)| t.saturating_sub(d).div_ceil(s)),
+                                };
+                            }
+                        },
+                    )
+                    .map_err(|error| Error(format!("固件下载失败（GDB/调试后端）：{error}")))?;
                 // Flash algorithms use target RAM and registers. Continuing
                 // directly from their final state can fault or run old code.
+                if let Ok(mut value) = progress.lock() {
+                    value.stage = "固件传输完成，正在复位目标…".into();
+                }
                 self.session.reset_and_halt().map_err(|error| {
                     Error(format!("固件已写入，但复位失败，请检查目标状态：{error}"))
                 })?;
@@ -754,6 +863,8 @@ impl DebugSession for DebugAdapter {
                 if file.is_empty() || line == 0 {
                     return Err(Error("无效的源码断点位置".into()));
                 }
+                let mapping = self.session.source_mapping.clone();
+                let file = gdb_source_file(self.session.client()?, mapping.as_ref(), file);
                 self.session.breakpoint_command(&format!(
                     "-break-insert --source {} --line {}",
                     mi::quote(&file),
@@ -953,12 +1064,12 @@ fn stack_frame(frame: &Value) -> StackFrame {
     StackFrame {
         level: frame.field("level").parse().unwrap_or(0),
         function: frame.field("func").into(),
-        file: frame
-            .get("fullname")
-            .or_else(|| frame.get("file"))
-            .map(Value::text)
-            .unwrap_or_default()
-            .into(),
+        file: if frame.field("fullname").is_empty() {
+            frame.field("file")
+        } else {
+            frame.field("fullname")
+        }
+        .into(),
         line: frame.field("line").parse().unwrap_or(0),
         address: frame.field("addr").into(),
     }
@@ -1033,6 +1144,7 @@ mod tests {
             gdb_port: 3333,
             gdb_executable: gdb,
             firmware,
+            source_mapping: None,
         };
         (root, adapter, profile)
     }
@@ -1404,6 +1516,42 @@ mod tests {
         assert_eq!(snapshot.state, SessionState::Halted);
         assert_eq!(snapshot.frames[0].line, 8);
         assert!(snapshot.breakpoints.is_empty());
+    }
+
+    #[test]
+    fn maps_wine_sources_before_attach_and_uses_gdb_spelling_for_breakpoints() {
+        let (root, mut adapter, mut profile) = fixture();
+        let local = root.path().join("Local Sources");
+        profile.source_mapping = Some(SourcePathMapping {
+            recorded_prefix: r"Z:\Keil Build".into(),
+            local_directory: local.clone(),
+        });
+        let options = profile.gdb_executable.with_extension("options");
+        fs::write(&options, r#"{"running":false}"#).unwrap();
+        adapter
+            .execute_debug(DebugAction::Connect {
+                profile,
+                external_server: true,
+                reset: false,
+            })
+            .unwrap();
+        adapter
+            .execute_debug(DebugAction::AddSourceBreakpoint {
+                file: "Z:/Keil Build/Core/main.c".into(),
+                line: 8,
+            })
+            .unwrap();
+        let log = fs::read_to_string(options.with_extension("commands")).unwrap();
+        let mapping = mi::quote(&format!(
+            "set substitute-path \"Z:/Keil Build\" \"{}\"",
+            local.display()
+        ));
+        assert!(log.find(&mapping).unwrap() < log.find("-target-select").unwrap());
+        assert!(log.contains(&format!(
+            "-break-insert --source {} --line 8",
+            mi::quote(r"Z:\Keil Build\Core\main.c")
+        )));
+        assert!(!log.contains("-exec-continue"));
     }
 
     #[test]

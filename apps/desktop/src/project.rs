@@ -14,6 +14,8 @@ pub struct Project {
     pub source: String,
     #[serde(default)]
     pub source_directory: String,
+    #[serde(default)]
+    pub source_recorded_prefix: String,
     pub gdb: String,
     pub target: String,
     pub interface: String,
@@ -48,6 +50,7 @@ impl Project {
             firmware: ui.get_firmware_path().to_string(),
             source: ui.get_source_path().to_string(),
             source_directory: ui.get_source_directory().to_string(),
+            source_recorded_prefix: ui.get_source_recorded_prefix().to_string(),
             gdb: ui.get_gdb_path().to_string(),
             target: ui.get_debug_target().to_string(),
             interface: ui.get_debug_interface().to_string(),
@@ -110,6 +113,7 @@ mod tests {
             firmware: "firmware.elf".into(),
             source: "".into(),
             source_directory: "source".into(),
+            source_recorded_prefix: "Z:/build".into(),
             gdb: "gdb".into(),
             target: "chip".into(),
             interface: "probe.cfg".into(),
@@ -140,6 +144,7 @@ mod tests {
         project.write(&path).unwrap();
         let loaded = Project::read(&path).unwrap();
         assert_eq!(loaded.target, "chip");
+        assert_eq!(loaded.source_recorded_prefix, "Z:/build");
         assert_eq!(loaded.transport_index, 2);
         assert_eq!(loaded.refresh_rate_index, 0);
         assert!(loaded.wireless.enabled);
@@ -148,6 +153,7 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("refresh_rate_index");
         legacy.as_object_mut().unwrap().remove("transport_index");
         legacy.as_object_mut().unwrap().remove("source_directory");
+        legacy.as_object_mut().unwrap().remove("source_recorded_prefix");
         legacy
             .as_object_mut()
             .unwrap()
@@ -157,6 +163,7 @@ mod tests {
         assert_eq!(legacy.refresh_rate_index, 0);
         assert_eq!(legacy.transport_index, 0);
         assert!(legacy.source_directory.is_empty());
+        assert!(legacy.source_recorded_prefix.is_empty());
         assert_eq!(legacy.watch_column_widths, [0; 4]);
         assert_eq!(loaded.watch_column_widths, [120, 180, 90, 50]);
         assert_eq!(legacy.wireless, crate::wireless::Settings::default());

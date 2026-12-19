@@ -14,6 +14,7 @@ export component SourcePage inherits VerticalLayout {
     in property <bool> custom-background;
     in-out property <string> path;
     in-out property <string> source-directory;
+    in-out property <string> source-recorded-prefix;
     callback source-directory-changed();
     callback browse-source-directory();
     callback refresh-source-directory();
@@ -71,6 +72,11 @@ export component SourcePage inherits VerticalLayout {
         Text { text: "源码文件夹"; color: Theme.muted; vertical-alignment: center; }
         LineEdit { text <=> root.source-directory; placeholder-text: "用于查找调试信息中的源码（可选）"; horizontal-stretch: 1; enabled: !root.busy; edited => { root.source-directory-changed(); } accepted => { root.refresh-source-directory(); } }
         Button { text: "选择文件夹…"; enabled: !root.busy; clicked => { root.browse-source-directory(); } }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: "编译路径前缀"; color: Theme.muted; vertical-alignment: center; }
+        LineEdit { text <=> root.source-recorded-prefix; placeholder-text: "例如 Z:/Projects/Firmware（可选）"; horizontal-stretch: 1; enabled: !root.busy; edited => { root.source-directory-changed(); } accepted => { root.refresh-source-directory(); } }
     }
     if root.tabs.length > 0: ScrollView {
         height: 36px;

@@ -9,6 +9,10 @@ export component DebugSettings inherits ScrollView {
     in property <bool> connected;
     in property <string> backend;
     in-out property <string> gdb-path;
+    in-out property <string> source-directory;
+    in-out property <string> source-recorded-prefix;
+    callback source-directory-changed();
+    callback browse-source-directory();
     in-out property <string> target;
     in property <int> backend-kind: -1;
     in property <[TargetRow]> targets;
@@ -84,6 +88,17 @@ export component DebugSettings inherits ScrollView {
             Text { text: "调试文件"; color: Theme.muted; width: 60px; vertical-alignment: center; }
             LineEdit { text <=> root.firmware; placeholder-text: "ELF / AXF 路径（含符号）"; enabled: !root.busy && !root.connected; horizontal-stretch: 1; }
             Button { text: "浏览…"; enabled: !root.busy && !root.connected; clicked => { root.browse-firmware(); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "源码文件夹"; color: Theme.muted; width: 88px; vertical-alignment: center; }
+            LineEdit { text <=> root.source-directory; placeholder-text: "本机路径（可选）"; enabled: !root.busy; horizontal-stretch: 1; edited => { root.source-directory-changed(); } }
+            Button { text: "浏览…"; enabled: !root.busy; clicked => { root.browse-source-directory(); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "编译路径前缀"; color: Theme.muted; width: 88px; vertical-alignment: center; }
+            LineEdit { text <=> root.source-recorded-prefix; placeholder-text: "例如 Z:/Projects/Firmware（GDB 重连后生效）"; enabled: !root.busy; horizontal-stretch: 1; edited => { root.source-directory-changed(); } }
         }
         if !root.wireless-enabled: TargetSelector {
             busy: root.busy || root.connected || root.external-server;

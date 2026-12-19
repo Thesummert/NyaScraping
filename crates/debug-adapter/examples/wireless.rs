@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 name: "EmberMobile".into(), tool: ToolKind::ProbeRs,
                 target: args[2].clone(), interface: None, transport: None, gdb_port: 3333,
                 firmware: PathBuf::from(&args[3]),
+                source_mapping: None,
                 gdb_executable: args.get(4).map(PathBuf::from).unwrap_or_else(|| "arm-none-eabi-gdb".into()),
             };
             if command == "flash" {

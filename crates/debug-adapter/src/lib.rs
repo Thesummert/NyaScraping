@@ -364,6 +364,7 @@ fi
                         gdb_port: 3333,
                         gdb_executable: fixture.0.join("gdb-does-not-exist"),
                         firmware,
+                        source_mapping: None,
                     },
                 });
                 let calls = fs::read_to_string(executable.with_extension("calls")).unwrap();
@@ -433,6 +434,7 @@ fi
                 .port(),
             gdb_executable: "gdb".into(),
             firmware,
+            source_mapping: None,
         };
         let connection_error = adapter.start_server(&profile).unwrap_err();
         assert!(connection_error

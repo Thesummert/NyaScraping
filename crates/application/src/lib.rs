@@ -787,6 +787,7 @@ mod tests {
             gdb_port: 3333,
             gdb_executable: "gdb".into(),
             firmware: "fixture.elf".into(),
+            source_mapping: None,
         };
         let snapshot = debug(app.execute(Command::Debug(DebugAction::Connect {
             profile,
@@ -953,6 +954,7 @@ mod tests {
                 gdb_port: 3333,
                 gdb_executable: PathBuf::new(),
                 firmware: "fixture.elf".into(),
+                source_mapping: None,
             },
         };
         assert!(matches!(
@@ -986,6 +988,7 @@ mod tests {
             gdb_port: 3333,
             gdb_executable: "".into(),
             firmware: "firmware.axf".into(),
+            source_mapping: None,
         };
         assert!(matches!(
             app.execute(Command::StartWirelessAcquisition {
@@ -1098,6 +1101,7 @@ mod tests {
             gdb_port: 3333,
             gdb_executable: "gdb".into(),
             firmware: "firmware.axf".into(),
+            source_mapping: None,
         };
         let connection = WirelessConfig::new("phone");
         let event = app.execute(Command::Debug(DebugAction::ConnectWireless {
@@ -1141,6 +1145,7 @@ mod tests {
             gdb_port: 3333,
             gdb_executable: "gdb".into(),
             firmware: "fixture.elf".into(),
+            source_mapping: None,
         };
         assert!(matches!(
             app.execute(Command::Debug(DebugAction::Connect {

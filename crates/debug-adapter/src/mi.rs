@@ -333,7 +333,14 @@ impl Client {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(error)?;
+            .map_err(|err| {
+                let hint = if err.kind() == std::io::ErrorKind::NotFound {
+                    "；请安装 GDB，或在调试器设置中填写 GDB 可执行文件的完整路径。macOS 从 Finder 启动时可能无法使用终端中的 PATH"
+                } else {
+                    ""
+                };
+                Error(format!("无法启动 GDB（{}）：{err}{hint}", gdb.display()))
+            })?;
         let input = child.stdin.take().expect("piped stdin");
         let (sender, output) = mpsc::sync_channel(256);
         let overflow = Arc::new(AtomicBool::new(false));
@@ -499,6 +506,16 @@ impl Drop for Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_gdb_reports_executable_and_remedy() {
+        let path = Path::new("/no/such/nya-test-gdb");
+        let error = match Client::spawn(path) {
+            Ok(_) => panic!("missing GDB unexpectedly started"),
+            Err(error) => error,
+        };
+        assert!(error.0.contains("/no/such/nya-test-gdb"));
+        assert!(error.0.contains("完整路径"));
+    }
     #[test]
     fn download_status_tuple_is_parsed() {
         let record = parse(r#"+download,{section=".text",section-sent="512",section-size="6668",total-sent="512",total-size="9880"}"#)

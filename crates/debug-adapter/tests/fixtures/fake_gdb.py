@@ -147,6 +147,9 @@ for line in sys.stdin:
     elif command.startswith('-stack-select-frame'):
         frame = int(command.split()[-1])
         send(token + '^done')
+    elif command.startswith('-file-list-exec-source-files '):
+        source = json.dumps(r'Z:\Keil Build\Core\main.c')
+        send(token + '^done,files=[{file=' + source + ',fullname=' + source + '}]')
     elif command.startswith('-break-insert'):
         if 'missing.c' in command:
             send(token + '^error,msg="No source file named missing.c"')

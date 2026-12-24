@@ -232,6 +232,7 @@ impl FirmwareBrowser {
                 ),
                 details,
             );
+            tree.nodes[id].search_name = variable.name.to_lowercase();
             tree.nodes[id].variable = Some(BrowserVariable {
                 id: variable_id,
                 declaration_file: variable
@@ -471,7 +472,7 @@ impl FirmwareBrowser {
         }
     }
 
-    pub fn set_query(&mut self, query: &str) {
+    pub fn set_query(&mut self, query: &str, search_functions: bool, search_variables: bool) {
         self.query = query.trim().replace('\\', "/").to_lowercase();
         self.selected = None;
         self.search_collapsed.clear();
@@ -479,12 +480,14 @@ impl FirmwareBrowser {
         if self.query.is_empty() {
             return;
         }
-        // Include a matching file/function's contents, then retain its ancestors.
+        // Include a matching file, function or variable's contents, then retain its ancestors.
         let mut stack: Vec<_> = self.roots.iter().map(|id| (*id, false)).collect();
         while let Some((id, inherited)) = stack.pop() {
             let node = &self.nodes[id];
             let matched = inherited
-                || (!node.search_name.is_empty() && node.search_name.contains(&self.query));
+                || ((search_functions || !node.function)
+                    && (search_variables || node.variable.is_none())
+                    && node.search_name.contains(&self.query));
             self.matches[id] = matched;
             stack.extend(node.children.iter().map(|child| (*child, matched)));
         }
@@ -671,7 +674,7 @@ mod tests {
             .unwrap();
         let mut browser = FirmwareBrowser::new(&image.debug, image.little_endian, true);
         let original: Vec<_> = browser.rows().into_iter().map(|row| row.label).collect();
-        browser.set_query("COMPUTE");
+        browser.set_query("COMPUTE", true, true);
         let rows = browser.rows();
         assert!(rows.iter().any(|row| row.label == "ƒ compute"));
         assert!(rows.iter().any(|row| row.label == "main.c"));
@@ -679,12 +682,20 @@ mod tests {
         let variable = rows.iter().position(|row| row.label == "nested").unwrap();
         browser.select(variable).unwrap();
         assert_eq!(browser.selected_variable().unwrap().name, "nested");
-        browser.set_query("not_a_real_file_or_function");
+        browser.set_query("COMPUTE", false, true);
+        assert!(browser.rows().is_empty());
+        browser.set_query("nested", true, false);
+        assert!(browser.rows().is_empty());
+        browser.set_query("NeStEd", false, true);
+        let rows = browser.rows();
+        assert!(rows.iter().any(|row| row.label == "ƒ compute"));
+        assert!(rows.iter().any(|row| row.label == "nested"));
+        browser.set_query("not_a_real_file_or_function", true, true);
         assert!(browser.rows().is_empty());
         assert!(browser.select(0).is_none());
-        browser.set_query("  source\\main.c  ");
+        browser.set_query("  source\\main.c  ", true, true);
         assert!(browser.rows().iter().any(|row| row.label == "main.c"));
-        browser.set_query("");
+        browser.set_query("", true, true);
         assert_eq!(
             browser
                 .rows()
@@ -714,9 +725,9 @@ mod tests {
         assert!(!labels.contains(&"empty.c".to_string()));
         assert!(!labels.contains(&"empty".to_string()));
 
-        browser.set_query("empty.c");
+        browser.set_query("empty.c", true, true);
         assert!(browser.rows().iter().any(|row| row.label == "empty.c"));
-        browser.set_query("");
+        browser.set_query("", true, true);
         assert!(!browser.rows().iter().any(|row| row.label == "empty.c"));
         browser.set_show_functions(true);
         expand_directories(&mut browser);
@@ -747,9 +758,9 @@ mod tests {
             .unwrap();
         browser.set_root(Some(a));
         assert_eq!(browser.rows()[0].label, "a");
-        browser.set_query("two.c");
+        browser.set_query("two.c", true, true);
         assert!(browser.rows().is_empty());
-        browser.set_query("");
+        browser.set_query("", true, true);
         browser.set_root(None);
         assert_eq!(browser.rows()[0].label, "/");
     }

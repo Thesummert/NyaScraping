@@ -385,6 +385,8 @@ fn sync_firmware_window(ui: &AppWindow, window: &FirmwareTreeWindow) {
     window.set_content_width(ui.get_firmware_tree_content_width());
     window.set_details(ui.get_firmware_details());
     window.set_selected_node(ui.get_firmware_selected_node());
+    window.set_search_variables(ui.get_search_variables());
+    window.set_search_functions(ui.get_search_functions());
     window.set_functions_visible(ui.get_functions_visible());
     if window.get_search_query() != ui.get_firmware_search() {
         window.set_search_query(ui.get_firmware_search());
@@ -470,6 +472,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var("SLINT_DEBUG_PERFORMANCE", "refresh_lazy,overlay");
     }
     let ui = AppWindow::new()?;
+    let search_path = project::config_dir().map(|dir| dir.join("firmware-search.json"));
+    let search_options = search_path
+        .as_ref()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|data| serde_json::from_slice::<[bool; 2]>(&data).ok())
+        .unwrap_or([true, true]);
+    ui.set_search_functions(search_options[0]);
+    ui.set_search_variables(search_options[1]);
     background::setup(&ui);
     let font = source_font::load();
     ui.set_source_font_family(font.family.into());
@@ -1899,9 +1909,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let weak = ui.as_weak();
+    let search_options = std::cell::Cell::new(search_options);
     let search_presenter = presenter.clone();
     ui.on_search_firmware(move |query| {
         if let Some(ui) = weak.upgrade() {
+            let options = [ui.get_search_functions(), ui.get_search_variables()];
+            if options != search_options.get() {
+                let save = || -> Result<(), String> {
+                    let path = search_path.as_ref().ok_or("无法定位设置目录")?;
+                    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+                    std::fs::write(path, serde_json::to_vec(&options).unwrap())
+                        .map_err(|e| e.to_string())
+                };
+                match save() {
+                    Ok(()) => search_options.set(options),
+                    Err(error) => ui.set_status(format!("搜索设置保存失败：{error}").into()),
+                }
+            }
             search_presenter
                 .lock()
                 .expect("presenter lock")
@@ -1997,6 +2021,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let weak = ui.as_weak();
     let callback_updates = watch_updates.clone();
+    let selection = presenter.clone();
+    ui.on_select_watch(move |index, mode| {
+        if let Some(ui) = weak.upgrade() {
+            selection
+                .lock()
+                .expect("presenter lock")
+                .select_watch(&ui, index, mode);
+        }
+    });
+
+    let weak = ui.as_weak();
     let remove_presenter = presenter.clone();
     ui.on_remove_watch(move |index| {
         if let Some(ui) = weak.upgrade() {
@@ -2337,6 +2372,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = firmware_window.as_weak();
     firmware_window.on_search(move |query| {
         if let (Some(ui), Some(window)) = (weak.upgrade(), window.upgrade()) {
+            ui.set_search_variables(window.get_search_variables());
+            ui.set_search_functions(window.get_search_functions());
             ui.set_firmware_search(query.clone());
             ui.invoke_search_firmware(query);
             sync_firmware_window(&ui, &window);
@@ -2365,6 +2402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     watches_forward!(on_write, invoke_write_watch(entry, node, value));
     watches_forward!(on_add, invoke_add_expression(expression));
+    watches_forward!(on_select_watch, invoke_select_watch(index, mode));
     watches_forward!(on_remove, invoke_remove_watch(index));
     watches_forward!(on_toggle_waveform, invoke_toggle_waveform(index, node));
     watches_forward!(on_toggle, invoke_toggle_watch(entry, node));

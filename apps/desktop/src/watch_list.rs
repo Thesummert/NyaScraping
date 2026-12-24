@@ -1,4 +1,5 @@
 use crate::firmware_browser::BrowserVariable;
+use crate::WatchSelection;
 use nya_domain::firmware::DebugMember;
 use nya_domain::waveform::MemoryChannel;
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ enum WatchKey {
 }
 
 pub struct WatchEntry {
+    pub selected: bool,
     key: WatchKey,
     pub expression: String,
     pub type_name: String,
@@ -157,6 +159,7 @@ fn append_members(
 #[derive(Default)]
 pub struct WatchList {
     pub entries: Vec<WatchEntry>,
+    anchor: Option<usize>,
 }
 
 impl WatchList {
@@ -186,6 +189,7 @@ impl WatchList {
         saved: &[SavedWatch],
         browser: Option<&crate::firmware_browser::FirmwareBrowser>,
     ) -> usize {
+        self.anchor = None;
         self.entries.clear();
         let mut missing = 0;
         for item in saved {
@@ -237,6 +241,7 @@ impl WatchList {
             return false;
         }
         self.insert(WatchEntry {
+            selected: false,
             key: WatchKey::Expression(expression.into()),
             expression: expression.into(),
             type_name: "类型待求值".into(),
@@ -275,6 +280,7 @@ impl WatchList {
             },
         );
         self.insert(WatchEntry {
+            selected: false,
             key: WatchKey::Variable(variable.id),
             expression: variable.name,
             type_name: variable.type_name,
@@ -402,15 +408,42 @@ impl WatchList {
         true
     }
 
+    pub fn select(&mut self, index: usize, mode: WatchSelection) {
+        let anchor = self.anchor.unwrap_or(index);
+        for (i, entry) in self.entries.iter_mut().enumerate() {
+            entry.selected = match mode {
+                WatchSelection::Toggle => entry.selected ^ (i == index),
+                WatchSelection::Range => (anchor.min(index)..=anchor.max(index)).contains(&i),
+                WatchSelection::All => true,
+                WatchSelection::Clear => false,
+                WatchSelection::Single => i == index,
+            };
+        }
+        self.anchor = match mode {
+            WatchSelection::Range => Some(anchor),
+            WatchSelection::Single | WatchSelection::Toggle => Some(index),
+            _ => None,
+        };
+    }
+
+    pub fn remove_selected(&mut self) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|entry| !entry.selected);
+        self.anchor = None;
+        before != self.entries.len()
+    }
+
     pub fn remove(&mut self, index: usize) -> bool {
         if index >= self.entries.len() {
             return false;
         }
+        self.anchor = None;
         self.entries.remove(index);
         true
     }
 
     pub fn reset_firmware(&mut self) {
+        self.anchor = None;
         self.entries
             .retain(|entry| matches!(entry.key, WatchKey::Expression(_)));
     }
@@ -419,6 +452,30 @@ impl WatchList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_removal_preserves_unselected_watches_in_order() {
+        let mut watches = WatchList::default();
+        for name in ["a", "b", "c", "d", "e"] {
+            watches.add_expression(name);
+        }
+        watches.select(3, WatchSelection::Single);
+        watches.select(1, WatchSelection::Range);
+        watches.select(2, WatchSelection::Toggle);
+        assert!(watches.remove_selected());
+        let names: Vec<_> = watches
+            .entries
+            .iter()
+            .map(|entry| entry.expression.as_str())
+            .collect();
+        assert_eq!(names, ["a", "c", "e"]);
+        watches.select(0, WatchSelection::All);
+        watches.select(0, WatchSelection::Clear);
+        assert!(!watches.remove_selected());
+        watches.select(0, WatchSelection::All);
+        assert!(watches.remove_selected());
+        assert!(watches.entries.is_empty());
+    }
 
     fn variable(id: usize) -> BrowserVariable {
         BrowserVariable {

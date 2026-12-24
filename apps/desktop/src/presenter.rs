@@ -848,7 +848,11 @@ impl Presenter {
                 ui.set_firmware_details(view.details.into());
                 let mut browser = view.browser;
                 browser.set_show_functions(ui.get_functions_visible());
-                browser.set_query(&ui.get_firmware_search());
+                browser.set_query(
+                    &ui.get_firmware_search(),
+                    ui.get_search_functions(),
+                    ui.get_search_variables(),
+                );
                 self.browser = Some(browser);
                 self.executable_lines = view.executable_lines;
                 self.set_source_paths(ui);
@@ -969,7 +973,7 @@ impl Presenter {
 
     pub fn search_firmware(&mut self, ui: &AppWindow, query: &str) {
         if let Some(browser) = &mut self.browser {
-            browser.set_query(query);
+            browser.set_query(query, ui.get_search_functions(), ui.get_search_variables());
             self.refresh_tree(ui);
             ui.set_firmware_selected_node(-1);
         }
@@ -1109,8 +1113,26 @@ impl Presenter {
         );
     }
 
+    pub fn select_watch(&mut self, ui: &AppWindow, index: i32, mode: crate::WatchSelection) {
+        self.watches.select(index as usize, mode);
+        let model = ui.get_watches();
+        for i in 0..model.row_count() {
+            if let Some(mut row) = model.row_data(i) {
+                let selected = self.watches.entries[row.entry_index as usize].selected;
+                if row.selected != selected {
+                    row.selected = selected;
+                    model.set_row_data(i, row);
+                }
+            }
+        }
+    }
+
     pub fn remove_watch(&mut self, ui: &AppWindow, index: i32) {
-        if usize::try_from(index).is_ok_and(|index| self.watches.remove(index)) {
+        let removed = match index {
+            -1 => self.watches.remove_selected(),
+            _ => usize::try_from(index).is_ok_and(|index| self.watches.remove(index)),
+        };
+        if removed {
             self.invalidate_watches(ui);
             self.sync_waveforms(ui);
             ui.set_status("已移除监视变量".into());
@@ -1766,6 +1788,7 @@ impl Presenter {
                     None
                 };
                 WatchRow {
+                    selected: watch.selected,
                     subtree_end: 0,
                     waveform,
                     can_plot: memory.is_some(),

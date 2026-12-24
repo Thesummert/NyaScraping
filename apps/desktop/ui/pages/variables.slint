@@ -1,7 +1,10 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 
+export enum WatchSelection { single, toggle, range, all, clear }
+
 export struct WatchRow {
+    selected: bool,
     expression: string,
     type-name: string,
     value: string,
@@ -48,6 +51,7 @@ export component VariablesPage inherits VerticalLayout {
     private property <string> edit-value;
     callback write(int, int, string);
     callback add(string);
+    callback select-watch(int, WatchSelection);
     callback remove(int);
     callback toggle-waveform(int, int);
     callback toggle(int, int);
@@ -107,6 +111,7 @@ export component VariablesPage inherits VerticalLayout {
     spacing: 8px;
     HorizontalLayout {
         Text { text: "变量监视"; color: Theme.text; font-size: 15px; font-weight: 700; horizontal-stretch: 1; }
+        Button { text: "删除选中"; clicked => { root.edit-entry = -1; root.remove(-1); } }
         Button { text: "自动列宽"; clicked => { root.reset-column-widths(); } }
         Button { text: root.detached ? "收回" : "浮动"; clicked => { root.toggle-detached(!root.detached); } }
     }
@@ -158,6 +163,17 @@ export component VariablesPage inherits VerticalLayout {
     }
     Rectangle {
         height: 20px;
+        keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Delete { root.remove(-1); return accept; }
+                if event.modifiers.control && (event.text == "a" || event.text == "A") {
+                    root.select-watch(0, WatchSelection.all);
+                    return accept;
+                }
+                if event.text == Key.Escape { root.select-watch(0, WatchSelection.clear); return accept; }
+                return reject;
+            }
+        }
         clip: true;
         background: transparent;
         HorizontalLayout {
@@ -208,7 +224,7 @@ export component VariablesPage inherits VerticalLayout {
                     easing: linear;
                 }
                 clip: true;
-                background: area.has-hover ? Theme.panel : transparent;
+                background: watch.selected ? #477fc966 : area.has-hover ? Theme.panel : transparent;
                 animate background { duration: 140ms; }
                 border-radius: 8px;
                 area := TouchArea {
@@ -218,9 +234,13 @@ export component VariablesPage inherits VerticalLayout {
                     property <length> drag-content-x;
                     property <length> drag-content-y;
                     clicked => {
-                        if watch.branch { root.toggle-branch(index); }
+                        if watch.branch && self.mouse-x < parent.indent + 20px { root.toggle-branch(index); }
                     }
                     pointer-event(event) => {
+                        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                            keys.focus();
+                            root.select-watch(watch.entry-index, event.modifiers.shift ? WatchSelection.range : event.modifiers.control ? WatchSelection.toggle : WatchSelection.single);
+                        }
                         if event.button == PointerEventButton.middle && event.kind == PointerEventKind.down {
                             self.middle-dragging = true;
                             self.drag-start-x = self.mouse-x + watch-view.content-x;
@@ -265,6 +285,12 @@ export component VariablesPage inherits VerticalLayout {
                         }
                         TouchArea {
                             enabled: root.can-write && !watch.branch && !(root.edit-revision == root.revision && root.edit-entry == watch.entry-index && root.edit-node == watch.node-index);
+                            pointer-event(event) => {
+                                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                    keys.focus();
+                                    root.select-watch(watch.entry-index, event.modifiers.shift ? WatchSelection.range : event.modifiers.control ? WatchSelection.toggle : WatchSelection.single);
+                                }
+                            }
                             double-clicked => {
                                 root.edit-revision = root.revision;
                                 root.edit-entry = watch.entry-index;

@@ -24,6 +24,8 @@ export component FirmwarePage inherits VerticalLayout {
     in property <length> tree-content-width;
     in property <string> details;
     in property <int> selected-node;
+    in-out property <bool> search-variables: true;
+    in-out property <bool> search-functions: true;
     in-out property <bool> functions-visible;
     in-out property <string> search-query;
     in property <bool> detached;
@@ -117,16 +119,28 @@ export component FirmwarePage inherits VerticalLayout {
         spacing: 4px;
         LineEdit {
             text <=> root.search-query;
-            placeholder-text: "搜索文件 / 函数名…";
+            placeholder-text: "搜索文件" + (root.search-functions ? "、函数名" : "") + (root.search-variables ? "、变量名" : "") + "…";
             horizontal-stretch: 1;
             edited => { root.cancel-tree-animation(); root.search(self.text); }
         }
         Button { text: "×"; enabled: root.search-query != ""; clicked => { root.cancel-tree-animation(); root.search-query = ""; root.search(""); } }
     }
-    CheckBox {
-        text: "显示函数";
-        checked <=> root.functions-visible;
-        toggled => { root.cancel-tree-animation(); root.show-functions(self.checked); }
+    HorizontalLayout {
+        CheckBox {
+            text: "显示函数";
+            checked <=> root.functions-visible;
+            toggled => { root.cancel-tree-animation(); root.show-functions(self.checked); }
+        }
+        CheckBox {
+            text: "搜索变量名";
+            checked <=> root.search-variables;
+            toggled => { root.cancel-tree-animation(); root.search(root.search-query); }
+        }
+        CheckBox {
+            text: "搜索函数名";
+            checked <=> root.search-functions;
+            toggled => { root.cancel-tree-animation(); root.search(root.search-query); }
+        }
     }
     Rectangle {
         min-height: 140px;
@@ -222,7 +236,7 @@ export component FirmwarePage inherits VerticalLayout {
             }
         }
         if root.tree.length == 0: Text {
-            text: root.search-query != "" ? "没有匹配的文件或函数" : "尚无文件条目\n\n解析编译产物以浏览\n源文件、函数与变量";
+            text: root.search-query != "" ? "没有匹配的条目" : "尚无文件条目\n\n解析编译产物以浏览\n源文件、函数与变量";
             color: Theme.muted;
             font-size: 12px;
             horizontal-alignment: center;

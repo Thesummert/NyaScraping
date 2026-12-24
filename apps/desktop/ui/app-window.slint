@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { ConnectionButton } from "components/connection-button.slint";
 import { SourcePage, SourceTab, SourceBreakpoint, HighlightLine, HighlightSpan } from "pages/source.slint";
 import { InstallToolsPage, SelectToolsPage, ToolRow } from "pages/tools.slint";
-import { VariablesPage, WatchRow } from "pages/variables.slint";
+import { VariablesPage, WatchSelection, WatchRow } from "pages/variables.slint";
 import { WaveformsPage, WaveformRow, WaveformPath } from "pages/waveforms.slint";
 import { FirmwarePage, FirmwareTreeRow } from "pages/firmware.slint";
 import { DebugPage, FrameRow, BreakpointRow } from "pages/debug.slint";
@@ -11,7 +11,7 @@ import { DebugSettings } from "pages/debug-settings.slint";
 import { WirelessDeviceRow } from "pages/wireless-settings.slint";
 export { WirelessDeviceRow }
 import { TargetRow, PackRow } from "pages/target-selector.slint";
-export { SourceTab, SourceBreakpoint, HighlightLine, HighlightSpan, FirmwareTreeRow, WatchRow, ToolRow, FrameRow, BreakpointRow, TargetRow, PackRow, WaveformRow, WaveformPath }
+export { SourceTab, SourceBreakpoint, HighlightLine, HighlightSpan, FirmwareTreeRow, WatchSelection, WatchRow, ToolRow, FrameRow, BreakpointRow, TargetRow, PackRow, WaveformRow, WaveformPath }
 
 component PanelDivider inherits Rectangle {
     callback drag-start();
@@ -240,6 +240,8 @@ export component AppWindow inherits Window {
     in-out property <int> firmware-tree-content-width;
     in-out property <int> firmware-selected-node: -1;
     in-out property <string> firmware-details: "选择文件树中的函数或变量，查看类型、声明位置及存储位置。";
+    in-out property <bool> search-variables: true;
+    in-out property <bool> search-functions: true;
     in-out property <bool> functions-visible: false;
     in-out property <[WatchRow]> watches;
     in-out property <int> watch-name-width: 72;
@@ -305,6 +307,7 @@ export component AppWindow inherits Window {
     callback select-firmware-file(int);
     callback add-firmware-variable(int);
     callback add-expression(string);
+    callback select-watch(int, WatchSelection);
     callback remove-watch(int);
     callback plot-variable(int);
     callback toggle-waveform(int, int);
@@ -468,6 +471,8 @@ export component AppWindow inherits Window {
                     tree-content-width: root.firmware-tree-content-width * 1px;
                     details: root.firmware-details;
                     selected-node: root.firmware-selected-node;
+                    search-variables <=> root.search-variables;
+                    search-functions <=> root.search-functions;
                     functions-visible <=> root.functions-visible;
                     search-query <=> root.firmware-search;
                     set-root(index) => { root.set-firmware-root(index); }
@@ -666,6 +671,7 @@ export component AppWindow inherits Window {
                     can-write: root.debug-connected && !root.interaction-busy;
                     write(entry, node, value) => { root.write-watch(entry, node, value); }
                     add(expression) => { root.add-expression(expression); }
+                    select-watch(index, mode) => { root.select-watch(index, mode); }
                     remove(index) => { root.remove-watch(index); }
                     toggle-waveform(index, node) => { root.toggle-waveform(index, node); }
                     toggle(entry, node) => { root.toggle-watch(entry, node); }
@@ -1206,6 +1212,8 @@ export component FirmwareTreeWindow inherits Window {
     in property <int> content-width;
     in property <string> details;
     in property <int> selected-node;
+    in-out property <bool> search-variables: true;
+    in-out property <bool> search-functions: true;
     in-out property <bool> functions-visible;
     in-out property <string> search-query;
     callback path-changed(string);
@@ -1233,6 +1241,8 @@ export component FirmwareTreeWindow inherits Window {
         tree-content-width: root.content-width * 1px;
         details: root.details;
         selected-node: root.selected-node;
+        search-variables <=> root.search-variables;
+        search-functions <=> root.search-functions;
         functions-visible <=> root.functions-visible;
         search-query <=> root.search-query;
         search(query) => { root.search(query); }
@@ -1280,6 +1290,7 @@ export component WatchesWindow inherits Window {
     callback live-refresh(bool, int, string);
     callback write(int, int, string);
     callback add(string);
+    callback select-watch(int, WatchSelection);
     callback remove(int);
     callback toggle-waveform(int, int);
     callback toggle(int, int);
@@ -1311,6 +1322,7 @@ export component WatchesWindow inherits Window {
         can-write: root.can-write;
         write(entry, node, value) => { root.write(entry, node, value); }
         add(expression) => { root.add(expression); }
+        select-watch(index, mode) => { root.select-watch(index, mode); }
         remove(index) => { root.remove(index); }
         toggle-waveform(index, node) => { root.toggle-waveform(index, node); }
         toggle(entry, node) => { root.toggle(entry, node); }

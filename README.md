@@ -64,6 +64,10 @@ Windows 使用 Rust MSVC 工具链和 Visual Studio C++ Build Tools；本次尚�
 
 ## 打包发行文件
 
+在 GitHub 的 **Actions → Release → Run workflow** 选择 `main`，工作流会读取桌面程序版本并为当前提交创建对应标签（如 `v0.1.0`）。也可直接推送与版本匹配的新标签触发发布。三个平台全部打包成功后，工作流会将 Linux x86_64、Windows x86_64、macOS Apple Silicon 的发行包及 `SHA256SUMS` 上传到 GitHub Releases。每次新发布前请更新工作区版本和 Cargo.lock，已有 Release 不会被覆盖。
+
+如果调试后端是私有仓库，请在主仓库的 Actions secrets 中设置 `SUBMODULE_TOKEN`，使用对主仓库和 NyaScrapingCore 都有 Contents 读取权限的令牌。
+
 先按上文获取包含子模块的源码，并在目标操作系统上安装对应构建依赖。脚本使用当前 Rust 工具链的主机架构，以锁定的依赖执行 release 构建；不进行交叉编译。macOS 和 Linux 还需要 Python 3，macOS 使用系统的 `sips`、`iconutil`、`codesign`、`hdiutil` 和 `ditto`。
 
 ```sh

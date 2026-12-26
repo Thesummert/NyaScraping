@@ -2938,14 +2938,14 @@ dependencies = [
 
 [[package]]
 name = "nya-application"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "nya-domain",
 ]
 
 [[package]]
 name = "nya-debug-adapter"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "nya-domain",
@@ -2964,11 +2964,11 @@ dependencies = [
 
 [[package]]
 name = "nya-domain"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "nya-firmware-backend"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "flate2",
  "gimli",
@@ -2979,7 +2979,7 @@ dependencies = [
 
 [[package]]
 name = "nya-scraping"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "image",
  "itoa",
@@ -3008,7 +3008,7 @@ dependencies = [
 
 [[package]]
 name = "nya-text-backend"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chardetng",
  "encoding_rs",

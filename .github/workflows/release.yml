@@ -62,8 +62,31 @@ jobs:
             build/packages/*.tar.gz
           if-no-files-found: error
 
+  arch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
+          persist-credentials: false
+      - name: Build Arch Linux x86_64 package
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src archlinux:base-devel bash -euc '
+            pacman -Syu --needed --noconfirm rust clang cmake ninja python pkgconf \
+              fontconfig freetype2 libxkbcommon libxkbcommon-x11 libxcb libx11 wayland libglvnd
+            useradd -m -u "$(stat -c %u /src)" builder
+            runuser -u builder -- ./scripts/package-arch.sh
+            pacman -Qip build/packages/*.pkg.tar.zst
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-arch
+          path: build/packages/*.pkg.tar.zst
+          if-no-files-found: error
+
   publish:
-    needs: package
+    needs: [package, arch]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,5 +103,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.package.outputs.tag }}
         run: |
-          sha256sum *-linux-*.tar.gz *-windows-*.zip *-macos-*.zip *-macos-*.dmg > SHA256SUMS
+          sha256sum *-linux-*.tar.gz *-windows-*.zip *-macos-*.zip *-macos-*.dmg *.pkg.tar.zst > SHA256SUMS
           gh release create "$TAG" --target "$GITHUB_SHA" --title "NyaScraping $TAG" --generate-notes ./*
